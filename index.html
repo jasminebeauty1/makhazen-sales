@@ -90,6 +90,17 @@ tr.click:hover td{background:#faf9fe}
 .hb span{display:block;height:10px;background:var(--navy);border-radius:6px;min-width:2px}
 .badge{font-size:11px;border-radius:20px;padding:2px 8px;white-space:nowrap}
 .badge.ok{background:#e7f6ef;color:#14704b}.badge.w{background:#fff4dc;color:#7a5600}
+.badge.bad{background:#fde8e5;color:#b23a26}
+.att{text-align:center;padding:28px 16px}
+.attstate{font-size:17px;margin-bottom:18px;color:var(--mute)}
+.attstate.on{color:var(--ok)}
+.attbtn{width:100%;max-width:340px;padding:22px;font-size:20px;background:var(--ok);border-radius:16px}
+.attbtn.out{background:var(--coral)}
+.locrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}
+.locrow .lt{flex:1 1 140px;font-size:14px}
+.locrow .locin{flex:2 1 180px;padding:8px 10px;font-size:13px}
+.locrow a{text-decoration:none}
+.xdel{border:0;background:none;color:#b23a26;font-size:15px;cursor:pointer;padding:2px 6px}
 .toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#1f1d3d;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;z-index:50;display:none}
 .load{opacity:.55;pointer-events:none}
 .muted{color:var(--mute);font-size:13px}
@@ -182,6 +193,7 @@ function shell(){
     <div class="tabs">
       <button data-t="entry">${S.role==='admin'?'إدخال لفرع':'إدخال مبيعات اليوم'}</button>
       <button data-t="report">${S.role==='admin'?'التقرير':'تقريري والتارجت'}</button>
+      <button data-t="attend">الحضور</button>
     </div>
     <div id="view"></div>
   </main>`;
@@ -190,6 +202,7 @@ function shell(){
 }
 function render(){
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t===S.tab));
+  if(S.tab==='attend') return S.role==='admin' ? adminAttend() : attendView();
   S.tab==='entry' ? entry() : (S.role==='admin' && !S.adminBranch ? adminReport() : branchReport(S.role==='admin'?S.adminBranch:S.branch));
 }
 
@@ -398,6 +411,99 @@ function excel(r){
   add(wb, dy, 'يومي');
   XLSX.writeFile(wb, `مبيعات مخازن العناية ${r.month}.xlsx`);
 }
+// ---------- attendance: check-in / check-out by phone location ----------
+function getPos(){
+  return new Promise((res, rej) => {
+    if(!navigator.geolocation) return rej(new Error('جوالك ما يدعم تحديد الموقع'));
+    navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(new Error(
+      e.code === 1 ? 'لازم تسمحين للموقع: من إعدادات الجوال فعّلي الموقع (GPS) للمتصفح، ثم حاولي مرة ثانية'
+      : 'ما قدرنا نحدد موقعك، تأكدي إن الـ GPS شغّال وحاولي مرة ثانية')), {enableHighAccuracy:true, timeout:20000, maximumAge:0});
+  });
+}
+async function attendView(){
+  const v = $('#view');
+  v.innerHTML = '<div class="card"><p class="muted">جاري التحميل...</p></div>';
+  let st;
+  try{ st = await api('attendStatus',{pin:S.pin}); }catch(e){ v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const inShift = !!st.open;
+  v.innerHTML = `
+  <div class="card att">
+    <div class="attstate ${inShift?'on':''}">${inShift ? `أنتِ في الدوام من الساعة <b class="num">${st.open.since}</b>` : 'ما سجّلتي حضور الحين'}</div>
+    <button class="btn attbtn ${inShift?'out':''}" id="attbtn">${inShift ? 'تسجيل انصراف' : 'تسجيل حضور'}</button>
+    <p class="muted" id="attmsg">${st.hasLocation ? 'لازم تكونين داخل الفرع، بنتأكد من موقعك' : 'بيتسجّل موقعك مع الوقت'}</p>
+  </div>
+  <div class="card"><h2>سجل اليوم</h2>${st.today.length ? `<div class="tw"><table>${st.today.map(r=>`<tr><td>${r.type==='in'?'حضور':'انصراف'}</td><td class="n num">${r.time}</td></tr>`).join('')}</table></div>` : '<p class="muted">ما فيه تسجيل اليوم</p>'}</div>`;
+  $('#attbtn').onclick = async () => {
+    const btn = $('#attbtn'); btn.disabled = true; btn.textContent = 'جاري تحديد موقعك...';
+    try{
+      const c = await getPos();
+      btn.textContent = 'جاري التسجيل...';
+      const r = await api('attend',{pin:S.pin, type: inShift?'out':'in', lat:c.latitude, lng:c.longitude, acc:c.accuracy});
+      toast(r.type==='in' ? `تم تسجيل الحضور ✓ الساعة ${r.time}` : `تم تسجيل الانصراف ✓ الساعة ${r.time}${r.hours!=null?' — '+r.hours+' ساعة':''}`);
+      attendView();
+    }catch(e){
+      $('#attmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`;
+      btn.disabled = false; btn.textContent = inShift ? 'تسجيل انصراف' : 'تسجيل حضور';
+    }
+  };
+}
+
+let ATT = null;
+const mapLink = ll => ll ? `<a href="https://maps.google.com/?q=${ll}" target="_blank" rel="noopener">📍</a>` : '';
+function distBadge(d, radius){
+  if(d==null) return '<span class="badge w">موقع الفرع غير محدد</span>';
+  return d <= radius ? `<span class="badge ok num">${d} م</span>` : `<span class="badge bad num">${d} م</span>`;
+}
+async function adminAttend(){
+  const v = $('#view');
+  v.innerHTML = monthBar(`<div style="flex:0"><label class="f">&nbsp;</label><button class="btn sec" id="axl">تحميل Excel</button></div>`) + '<div id="ab"><p class="muted">جاري التحميل...</p></div>';
+  bindMonth(adminAttend);
+  $('#axl').onclick = () => ATT && attendExcel(ATT);
+  try{
+    const r = ATT = await api('attendReport',{pin:S.pin, month:S.month});
+    const last = {};
+    r.shifts.forEach(s => { last[s.branch] = s.inMap; });
+    const proms = S.meta.promoters || {};
+    $('#ab').innerHTML = `
+    <div class="card"><h2>مواقع الفروع</h2>
+      <p class="muted">بعد ما يتحدد موقع الفرع، الحضور يُرفض إذا البنت أبعد من ${r.radius} متر. الصق رابط قوقل ماب للفرع، أو اعتمد موقع آخر حضور لها.</p>
+      ${S.meta.branches.map(b => { const l = r.locations[b]; return `<div class="locrow" data-b="${esc(b)}">
+        <div class="lt"><b>${esc(b)}</b>${proms[b]?` <small class="muted">${esc(proms[b])}</small>`:''}<br>
+          <small>${l ? `محدد ${mapLink(l.lat+','+l.lng)}` : '<span class="err">غير محدد</span>'}</small></div>
+        <input class="locin" placeholder="رابط قوقل ماب أو lat,lng">
+        <button class="btn sm sec" data-act="save">حفظ</button>
+        ${last[b] ? `<button class="btn sm ghost" data-act="last" data-ll="${last[b]}">اعتمد آخر حضور</button>` : ''}
+      </div>`; }).join('')}
+    </div>
+    <div class="card"><h2>الحضور والانصراف — ${monthName(r.month)}</h2>${r.shifts.length ? `<div class="tw"><table>
+      <tr><th>اليوم</th><th>الفرع</th><th class="n">حضور</th><th class="n">انصراف</th><th class="n">الساعات</th><th class="n">البعد</th><th></th></tr>
+      ${r.shifts.slice().reverse().map(s => `<tr><td class="num">${s.day}</td><td>${esc(s.branch)}${s.promoter?`<br><small class="muted">${esc(s.promoter)}</small>`:''}</td>
+        <td class="n num">${s.inTime} ${mapLink(s.inMap)}</td><td class="n num">${s.outTime ? s.outTime+' '+mapLink(s.outMap) : '<span class="badge w">ما انصرفت</span>'}</td>
+        <td class="n num">${s.hours ?? '—'}</td><td class="n">${distBadge(s.inDist, r.radius)}</td>
+        <td class="n"><button class="xdel" title="حذف" data-b="${esc(s.branch)}" data-d="${s.day}" data-t="${s.inTime}">✕</button></td></tr>`).join('')}
+    </table></div>` : '<p class="muted">ما فيه حضور مسجّل هذا الشهر</p>'}</div>`;
+    document.querySelectorAll('.xdel').forEach(bt => bt.onclick = async () => {
+      if(!confirm(`حذف حضور ${bt.dataset.b} يوم ${bt.dataset.d} الساعة ${bt.dataset.t}؟`)) return;
+      bt.disabled = true;
+      try{ await api('attendDelete',{pin:S.pin, branch:bt.dataset.b, day:bt.dataset.d, inTime:bt.dataset.t}); toast('تم الحذف'); adminAttend(); }
+      catch(e){ toast(e.message); bt.disabled = false; }
+    });
+    document.querySelectorAll('.locrow button').forEach(bt => bt.onclick = async () => {
+      const row = bt.closest('.locrow'), loc = bt.dataset.act === 'last' ? bt.dataset.ll : row.querySelector('.locin').value.trim();
+      if(!loc) return toast('الصق رابط الموقع أول');
+      bt.disabled = true;
+      try{ await api('setBranchLocation',{pin:S.pin, branch:row.dataset.b, loc}); toast('تم حفظ موقع ' + row.dataset.b + ' ✓'); adminAttend(); }
+      catch(e){ toast(e.message); bt.disabled = false; }
+    });
+  }catch(e){ $('#ab').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+function attendExcel(r){
+  const wb = XLSX.utils.book_new();
+  add(wb, [['اليوم','الفرع','البرموتر','حضور','انصراف','الساعات','البعد عن الفرع (م)','موقع الحضور'],
+    ...r.shifts.map(s => [s.day, s.branch, s.promoter, s.inTime, s.outTime || 'ما انصرفت', s.hours ?? '', s.inDist ?? 'غير محدد', 'https://maps.google.com/?q=' + s.inMap])], 'الحضور');
+  XLSX.writeFile(wb, `حضور مخازن العناية ${r.month}.xlsx`);
+}
+
 function add(wb, aoa, name){
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = aoa[0].map((h,i)=>({wch: Math.max(10, ...aoa.map(r=>String(r[i]??'').length).slice(0,200))+2}));
