@@ -430,7 +430,7 @@ async function attendView(){
   <div class="card att">
     <div class="attstate ${inShift?'on':''}">${inShift ? `أنتِ في الدوام من الساعة <b class="num">${st.open.since}</b>` : 'ما سجّلتي حضور الحين'}</div>
     <button class="btn attbtn ${inShift?'out':''}" id="attbtn">${inShift ? 'تسجيل انصراف' : 'تسجيل حضور'}</button>
-    <p class="muted" id="attmsg">${st.hasLocation ? 'لازم تكونين داخل الفرع، بنتأكد من موقعك' : 'بيتسجّل موقعك مع الوقت'}</p>
+    <p class="muted" id="attmsg">${inShift ? 'هلا، سجّلتي انصراف؟' : 'هلا، سجّلتي حضور؟'}</p>
   </div>
   <div class="card"><h2>سجل اليوم</h2>${st.today.length ? `<div class="tw"><table>${st.today.map(r=>`<tr><td>${r.type==='in'?'حضور':'انصراف'}</td><td class="n num">${r.time}</td></tr>`).join('')}</table></div>` : '<p class="muted">ما فيه تسجيل اليوم</p>'}</div>`;
   $('#attbtn').onclick = async () => {
