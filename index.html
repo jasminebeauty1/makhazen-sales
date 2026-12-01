@@ -100,6 +100,8 @@ tr.click:hover td{background:#faf9fe}
 .locrow .lt{flex:1 1 140px;font-size:14px}
 .locrow .locin{flex:2 1 180px;padding:8px 10px;font-size:13px}
 .locrow a{text-decoration:none}
+.lochelp{text-align:right;background:#fff7f5;border:1px solid #f3cfc6;border-radius:12px;padding:12px 14px;margin-top:12px;font-size:14px;line-height:1.8;color:var(--ink)}
+.lochelp ol{margin:6px 0 0;padding-right:20px}
 .xdel{border:0;background:none;color:#b23a26;font-size:15px;cursor:pointer;padding:2px 6px}
 .toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#1f1d3d;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;z-index:50;display:none}
 .load{opacity:.55;pointer-events:none}
@@ -415,10 +417,25 @@ function excel(r){
 function getPos(){
   return new Promise((res, rej) => {
     if(!navigator.geolocation) return rej(new Error('جوالك ما يدعم تحديد الموقع'));
-    navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(new Error(
-      e.code === 1 ? 'لازم تسمحين للموقع: من إعدادات الجوال فعّلي الموقع (GPS) للمتصفح، ثم حاولي مرة ثانية'
-      : 'ما قدرنا نحدد موقعك، تأكدي إن الـ GPS شغّال وحاولي مرة ثانية')), {enableHighAccuracy:true, timeout:20000, maximumAge:0});
+    navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(Object.assign(new Error(
+      e.code === 1 ? 'الجوال رافض يعطي الموقع' : 'ما قدرنا نحدد موقعك، تأكدي إن الموقع (GPS) شغّال وحاولي مرة ثانية'), {denied: e.code === 1})),
+      {enableHighAccuracy:true, timeout:20000, maximumAge:0});
   });
+}
+// step-by-step help when the phone refuses to share its location
+function locHelp(){
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const steps = ios ? [
+    'افتحي <b>الإعدادات</b> ← <b>الخصوصية والأمن</b> ← <b>خدمات الموقع</b> وخليها <b>مفعّلة</b>',
+    'بنفس الصفحة انزلي لـ <b>مواقع سفاري</b> واختاري <b>«أثناء استخدام التطبيق»</b>',
+    'ارجعي هنا واضغطي <b>aA</b> جنب الرابط ← <b>إعدادات موقع الويب</b> ← <b>الموقع</b> ← <b>سماح</b>',
+    'سكّري التطبيق وافتحيه واضغطي «تسجيل حضور» مرة ثانية'
+  ] : [
+    'اضغطي القفل 🔒 جنب الرابط فوق ← <b>الأذونات</b> ← <b>الموقع</b> ← <b>سماح</b>',
+    'تأكدي إن <b>الموقع (GPS)</b> شغّال من الشريط اللي ينزل من فوق',
+    'ارجعي واضغطي «تسجيل حضور» مرة ثانية'
+  ];
+  return `<div class="lochelp"><b class="err">الجوال رافض يعطي الموقع، سوّي هالخطوات:</b><ol>${steps.map(s=>`<li>${s}</li>`).join('')}</ol></div>`;
 }
 async function attendView(){
   const v = $('#view');
@@ -442,7 +459,7 @@ async function attendView(){
       toast(r.type==='in' ? `تم تسجيل الحضور ✓ الساعة ${r.time}` : `تم تسجيل الانصراف ✓ الساعة ${r.time}${r.hours!=null?' — '+r.hours+' ساعة':''}`);
       attendView();
     }catch(e){
-      $('#attmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`;
+      $('#attmsg').innerHTML = e.denied ? locHelp() : `<span class="err">${esc(e.message)}</span>`;
       btn.disabled = false; btn.textContent = inShift ? 'تسجيل انصراف' : 'تسجيل حضور';
     }
   };
