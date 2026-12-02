@@ -107,6 +107,15 @@ tr.click:hover td{background:#faf9fe}
 .load{opacity:.55;pointer-events:none}
 .muted{color:var(--mute);font-size:13px}
 .hide{display:none!important}
+/* Home screen (same look as the shortages branches) */
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,140px));justify-content:center;gap:34px 22px;padding:44px 12px 60px;margin:-16px -16px 0;min-height:62vh;background:linear-gradient(135deg,#ECEBF6 0%,#E3E1F0 45%,#EEEDF6 46%,#E9E8F4 100%)}
+.app{position:relative;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:0;background:none;border:0;color:#374151;font:inherit;cursor:pointer}
+.app .ic{width:86px;height:86px;display:grid;place-items:center;border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.08),0 4px 12px rgba(41,38,99,.10);transition:transform .15s}
+.app:active .ic{transform:scale(.96)}
+.app b{font-size:15px;font-weight:500;line-height:1.35}
+@media (max-width:480px){.apps{grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 8px;padding:30px 8px 48px}.app .ic{width:72px;height:72px}.app .ic svg{width:44px;height:44px}.app b{font-size:13.5px}}
+.crumb{display:flex;align-items:center;gap:10px;margin-bottom:14px;font-size:16px;color:var(--navy)}
+.crumb button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 12px;font:inherit;font-weight:700;color:var(--navy);cursor:pointer}
 </style>
 </head>
 <body>
@@ -177,7 +186,7 @@ async function login(){
     const startDate = hr < 5 ? yday.toISOString().slice(0,10) : meta.today;
     Object.assign(S,{pin, role:who.role, branch:who.branch||'', promoter:who.promoter||'', meta, date:startDate, month:meta.today.slice(0,7), lateNight: hr < 5});
     try{ localStorage.setItem('mk_pin',pin) }catch(e){}
-    if(S.role==='admin'){ S.tab='report'; S.adminBranch=''; }
+    if(S.role==='admin'){ S.tab='report'; S.adminBranch=''; } else S.tab='home';
     shell();
   }catch(e){
     // a PIN the sheet no longer has is forgotten; a network error keeps it for the next try
@@ -186,24 +195,50 @@ async function login(){
     $('#login').classList.remove('load');
   }
 }
-async function logout(){ if(!confirm('تبي تطلع؟ بتحتاج الرمز مرة ثانية للدخول')) return; await flushSave(); try{localStorage.removeItem('mk_pin')}catch(e){} location.reload(); }
+// One app for every branch: signing out goes back to the shared sign-in screen of «جاسمين الفروع».
+async function logout(){ if(!confirm('تبي تطلع؟ بتحتاج الرمز مرة ثانية للدخول')) return; await flushSave(); try{localStorage.removeItem('mk_pin')}catch(e){} location.href = '/nawaqis/'; }
 
+// Promoters get the same home screen as the shortages branches: big icons, one per section.
+const HOME_APPS = [
+  ['entry', 'مبيعات اليوم', '<rect x="6" y="6" width="36" height="36" rx="6" fill="#B5654A"/><path d="M12 33l9-9 6 6 10-12" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M31 18h6v6" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>'],
+  ['report', 'تقريري والتارجت', '<rect x="8" y="26" width="7" height="14" rx="2" fill="#292663"/><rect x="20.5" y="16" width="7" height="24" rx="2" fill="#E7634A"/><rect x="33" y="8" width="7" height="32" rx="2" fill="#1FB5A2"/>'],
+  ['attend', 'الحضور', '<circle cx="24" cy="24" r="17" fill="#1FB5A2"/><circle cx="24" cy="24" r="12.5" fill="#fff"/><path d="M24 15v10l7 4" fill="none" stroke="#292663" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>'],
+];
 function shell(){
+  const promo = S.role !== 'admin';
   $('#app').innerHTML = `
-  <header><img src="${LOGO}" alt=""><div class="t"><b>مبيعات مخازن العناية</b><small>${S.role==='admin'?'المدير — كل الفروع':(S.promoter?'هلا '+esc(S.promoter)+' — ':'')+'فرع '+esc(S.branch)}</small></div><button onclick="logout()">خروج</button></header>
+  <header><img src="${LOGO}" alt=""><div class="t"><b>${promo ? 'جاسمين بيوتي — الفروع' : 'مبيعات مخازن العناية'}</b><small>${!promo?'المدير — كل الفروع':(S.promoter?'هلا '+esc(S.promoter)+' — ':'')+'فرع '+esc(S.branch)}</small></div><button onclick="logout()">خروج</button></header>
   <main>
-    <div class="tabs">
-      <button data-t="entry">${S.role==='admin'?'إدخال لفرع':'إدخال مبيعات اليوم'}</button>
-      <button data-t="report">${S.role==='admin'?'التقرير':'تقريري والتارجت'}</button>
+    ${promo ? '<div id="crumb" class="crumb hide"><button id="goHome">‹ الرئيسية</button><b id="crumbT"></b></div>' : `<div class="tabs">
+      <button data-t="entry">إدخال لفرع</button>
+      <button data-t="report">التقرير</button>
       <button data-t="attend">الحضور</button>
-    </div>
+    </div>`}
     <div id="view"></div>
   </main>`;
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { S.tab=b.dataset.t; render(); });
+  if(promo) $('#goHome').onclick = () => { S.tab='home'; render(); scrollTo(0,0); };
   render();
+}
+function homeView(){
+  $('#view').innerHTML = `<div class="apps">${HOME_APPS.map(([k,t,svg]) => `<button class="app" data-home="${k}"><span class="ic"><svg viewBox="0 0 48 48" width="52" height="52" aria-hidden="true">${svg}</svg></span><b>${t}</b></button>`).join('')}</div>`;
+  document.querySelectorAll('[data-home]').forEach(b => b.onclick = () => { S.tab=b.dataset.home; render(); scrollTo(0,0); });
+  askLocationOnce();
+}
+// Ask the phone for location straight away (its own «سماح» popup), once per visit.
+let locAsked = false;
+async function askLocationOnce(){
+  if(locAsked || !navigator.geolocation) return; locAsked = true;
+  try{ const st = (await navigator.permissions.query({name:'geolocation'})).state; if(st !== 'prompt') return; }catch(e){}
+  navigator.geolocation.getCurrentPosition(()=>{}, ()=>{}, {enableHighAccuracy:true, timeout:15000, maximumAge:60000});
 }
 function render(){
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t===S.tab));
+  if($('#crumb')){
+    $('#crumb').classList.toggle('hide', S.tab==='home');
+    const h = HOME_APPS.find(a => a[0]===S.tab); $('#crumbT').textContent = h ? h[1] : '';
+  }
+  if(S.tab==='home') return homeView();
   if(S.tab==='attend') return S.role==='admin' ? adminAttend() : attendView();
   S.tab==='entry' ? entry() : (S.role==='admin' && !S.adminBranch ? adminReport() : branchReport(S.role==='admin'?S.adminBranch:S.branch));
 }
