@@ -92,16 +92,6 @@ tr.click:hover td{background:#faf9fe}
 .badge.ok{background:#e7f6ef;color:#14704b}.badge.w{background:#fff4dc;color:#7a5600}
 .badge.bad{background:#fde8e5;color:#b23a26}
 .att{text-align:center;padding:28px 16px}
-.attstate{font-size:17px;margin-bottom:18px;color:var(--mute)}
-.attstate.on{color:var(--ok)}
-.attbtn{width:100%;max-width:340px;padding:22px;font-size:20px;background:var(--ok);border-radius:16px}
-.attbtn.out{background:var(--coral)}
-.locrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}
-.locrow .lt{flex:1 1 140px;font-size:14px}
-.locrow .locin{flex:2 1 180px;padding:8px 10px;font-size:13px}
-.locrow a{text-decoration:none}
-.lochelp{text-align:right;background:#fff7f5;border:1px solid #f3cfc6;border-radius:12px;padding:12px 14px;margin-top:12px;font-size:14px;line-height:1.8;color:var(--ink)}
-.lochelp ol{margin:6px 0 0;padding-right:20px}
 .xdel{border:0;background:none;color:#b23a26;font-size:15px;cursor:pointer;padding:2px 6px}
 .toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#1f1d3d;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;z-index:50;display:none}
 .load{opacity:.55;pointer-events:none}
@@ -203,7 +193,6 @@ async function logout(){ if(!confirm('تبي تطلع؟ بتحتاج الرمز 
 const HOME_APPS = [
   ['entry', 'مبيعات اليوم', '<rect x="6" y="6" width="36" height="36" rx="6" fill="#B5654A"/><path d="M12 33l9-9 6 6 10-12" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M31 18h6v6" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>'],
   ['report', 'تقريري والتارجت', '<rect x="8" y="26" width="7" height="14" rx="2" fill="#292663"/><rect x="20.5" y="16" width="7" height="24" rx="2" fill="#E7634A"/><rect x="33" y="8" width="7" height="32" rx="2" fill="#1FB5A2"/>'],
-  ['attend', 'الحضور', '<circle cx="24" cy="24" r="17" fill="#1FB5A2"/><circle cx="24" cy="24" r="12.5" fill="#fff"/><path d="M24 15v10l7 4" fill="none" stroke="#292663" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>'],
 ];
 function shell(){
   const promo = S.role !== 'admin';
@@ -213,7 +202,6 @@ function shell(){
     ${promo ? '<div id="crumb" class="crumb hide"><button id="goHome">‹ الرئيسية</button><b id="crumbT"></b></div>' : `<div class="tabs">
       <button data-t="entry">إدخال لفرع</button>
       <button data-t="report">التقرير</button>
-      <button data-t="attend">الحضور</button>
     </div>`}
     <div id="view"></div>
   </main>`;
@@ -225,14 +213,6 @@ function homeView(){
   $('#view').innerHTML = `<div class="apps">${HOME_APPS.map(([k,t,svg]) => `<button class="app" data-home="${k}"><span class="ic"><svg viewBox="0 0 48 48" width="52" height="52" aria-hidden="true">${svg}</svg></span><b>${t}</b></button>`).join('')}
     <a class="app" href="guide.html"><span class="ic"><svg viewBox="0 0 48 48" width="52" height="52" aria-hidden="true"><path d="M8 9c6-2 11-1 16 3v29c-5-4-10-5-16-3z" fill="#1FB5A2"/><path d="M40 9c-6-2-11-1-16 3v29c5-4 10-5 16-3z" fill="#292663"/></svg></span><b>طريقة الاستخدام</b></a></div>`;
   document.querySelectorAll('[data-home]').forEach(b => b.onclick = () => { S.tab=b.dataset.home; render(); scrollTo(0,0); });
-  askLocationOnce();
-}
-// Ask the phone for location straight away (its own «سماح» popup), once per visit.
-let locAsked = false;
-async function askLocationOnce(){
-  if(locAsked || !navigator.geolocation) return; locAsked = true;
-  try{ const st = (await navigator.permissions.query({name:'geolocation'})).state; if(st !== 'prompt') return; }catch(e){}
-  navigator.geolocation.getCurrentPosition(()=>{}, ()=>{}, {enableHighAccuracy:true, timeout:15000, maximumAge:60000});
 }
 function render(){
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t===S.tab));
@@ -241,7 +221,6 @@ function render(){
     const h = HOME_APPS.find(a => a[0]===S.tab); $('#crumbT').textContent = h ? h[1] : '';
   }
   if(S.tab==='home') return homeView();
-  if(S.tab==='attend') return S.role==='admin' ? adminAttend() : attendView();
   S.tab==='entry' ? entry() : (S.role==='admin' && !S.adminBranch ? adminReport() : branchReport(S.role==='admin'?S.adminBranch:S.branch));
 }
 
@@ -450,116 +429,6 @@ function excel(r){
   add(wb, dy, 'يومي');
   XLSX.writeFile(wb, `مبيعات مخازن العناية ${r.month}.xlsx`);
 }
-// ---------- attendance: check-in / check-out by phone location ----------
-function getPos(){
-  return new Promise((res, rej) => {
-    if(!navigator.geolocation) return rej(new Error('جوالك ما يدعم تحديد الموقع'));
-    navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(Object.assign(new Error(
-      e.code === 1 ? 'الجوال رافض يعطي الموقع' : 'ما قدرنا نحدد موقعك، تأكدي إن الموقع (GPS) شغّال وحاولي مرة ثانية'), {denied: e.code === 1})),
-      {enableHighAccuracy:true, timeout:20000, maximumAge:0});
-  });
-}
-// step-by-step help when the phone refuses to share its location
-function locHelp(){
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  const steps = ios ? [
-    'افتحي <b>الإعدادات</b> ← <b>الخصوصية والأمن</b> ← <b>خدمات الموقع</b> وخليها <b>مفعّلة</b>',
-    'بنفس الصفحة انزلي لـ <b>مواقع سفاري</b> واختاري <b>«أثناء استخدام التطبيق»</b>',
-    'ارجعي هنا واضغطي <b>aA</b> جنب الرابط ← <b>إعدادات موقع الويب</b> ← <b>الموقع</b> ← <b>سماح</b>',
-    'سكّري التطبيق وافتحيه واضغطي «تسجيل حضور» مرة ثانية'
-  ] : [
-    'اضغطي القفل 🔒 جنب الرابط فوق ← <b>الأذونات</b> ← <b>الموقع</b> ← <b>سماح</b>',
-    'تأكدي إن <b>الموقع (GPS)</b> شغّال من الشريط اللي ينزل من فوق',
-    'ارجعي واضغطي «تسجيل حضور» مرة ثانية'
-  ];
-  return `<div class="lochelp"><b class="err">الجوال رافض يعطي الموقع، سوّي هالخطوات:</b><ol>${steps.map(s=>`<li>${s}</li>`).join('')}</ol></div>`;
-}
-async function attendView(){
-  const v = $('#view');
-  v.innerHTML = '<div class="card"><p class="muted">جاري التحميل...</p></div>';
-  let st;
-  try{ st = await api('attendStatus',{pin:S.pin}); }catch(e){ v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
-  const inShift = !!st.open;
-  v.innerHTML = `
-  <div class="card att">
-    <div class="attstate ${inShift?'on':''}">${inShift ? `أنتِ في الدوام من الساعة <b class="num">${st.open.since}</b>` : 'ما سجّلتي حضور الحين'}</div>
-    <button class="btn attbtn ${inShift?'out':''}" id="attbtn">${inShift ? 'تسجيل انصراف' : 'تسجيل حضور'}</button>
-    <p class="muted" id="attmsg">${inShift ? 'هلا، سجّلتي انصراف؟' : 'هلا، سجّلتي حضور؟'}</p>
-  </div>
-  <div class="card"><h2>سجل اليوم</h2>${st.today.length ? `<div class="tw"><table>${st.today.map(r=>`<tr><td>${r.type==='in'?'حضور':'انصراف'}</td><td class="n num">${r.time}</td></tr>`).join('')}</table></div>` : '<p class="muted">ما فيه تسجيل اليوم</p>'}</div>`;
-  $('#attbtn').onclick = async () => {
-    const btn = $('#attbtn'); btn.disabled = true; btn.textContent = 'جاري تحديد موقعك...';
-    try{
-      const c = await getPos();
-      btn.textContent = 'جاري التسجيل...';
-      const r = await api('attend',{pin:S.pin, type: inShift?'out':'in', lat:c.latitude, lng:c.longitude, acc:c.accuracy});
-      // copy the day into the shared HR hours file (all branches in one file)
-      fetch(HR_API,{method:'POST',body:JSON.stringify({fn:'mkHoursSync',body:{}}),headers:{'Content-Type':'text/plain;charset=utf-8'},credentials:'omit'}).catch(()=>{});
-      toast(r.type==='in' ? `تم تسجيل الحضور ✓ الساعة ${r.time}` : `تم تسجيل الانصراف ✓ الساعة ${r.time}${r.hours!=null?' — '+r.hours+' ساعة':''}`);
-      attendView();
-    }catch(e){
-      $('#attmsg').innerHTML = e.denied ? locHelp() : `<span class="err">${esc(e.message)}</span>`;
-      btn.disabled = false; btn.textContent = inShift ? 'تسجيل انصراف' : 'تسجيل حضور';
-    }
-  };
-}
-
-let ATT = null;
-const mapLink = ll => ll ? `<a href="https://maps.google.com/?q=${ll}" target="_blank" rel="noopener">📍</a>` : '';
-function distBadge(d, radius){
-  if(d==null) return '<span class="badge w">موقع الفرع غير محدد</span>';
-  return d <= radius ? `<span class="badge ok num">${d} م</span>` : `<span class="badge bad num">${d} م</span>`;
-}
-async function adminAttend(){
-  const v = $('#view');
-  v.innerHTML = monthBar(`<div style="flex:0"><label class="f">&nbsp;</label><button class="btn sec" id="axl">تحميل Excel</button></div>`) + '<div id="ab"><p class="muted">جاري التحميل...</p></div>';
-  bindMonth(adminAttend);
-  $('#axl').onclick = () => ATT && attendExcel(ATT);
-  try{
-    const r = ATT = await api('attendReport',{pin:S.pin, month:S.month});
-    const last = {};
-    r.shifts.forEach(s => { last[s.branch] = s.inMap; });
-    const proms = S.meta.promoters || {};
-    $('#ab').innerHTML = `
-    <div class="card"><h2>مواقع الفروع</h2>
-      <p class="muted">بعد ما يتحدد موقع الفرع، الحضور يُرفض إذا البنت أبعد من ${r.radius} متر. الصق رابط قوقل ماب للفرع، أو اعتمد موقع آخر حضور لها.</p>
-      ${S.meta.branches.map(b => { const l = r.locations[b]; return `<div class="locrow" data-b="${esc(b)}">
-        <div class="lt"><b>${esc(b)}</b>${proms[b]?` <small class="muted">${esc(proms[b])}</small>`:''}<br>
-          <small>${l ? `محدد ${mapLink(l.lat+','+l.lng)}` : '<span class="err">غير محدد</span>'}</small></div>
-        <input class="locin" placeholder="رابط قوقل ماب أو lat,lng">
-        <button class="btn sm sec" data-act="save">حفظ</button>
-        ${last[b] ? `<button class="btn sm ghost" data-act="last" data-ll="${last[b]}">اعتمد آخر حضور</button>` : ''}
-      </div>`; }).join('')}
-    </div>
-    <div class="card"><h2>الحضور والانصراف — ${monthName(r.month)}</h2>${r.shifts.length ? `<div class="tw"><table>
-      <tr><th>اليوم</th><th>الفرع</th><th class="n">حضور</th><th class="n">انصراف</th><th class="n">الساعات</th><th class="n">البعد</th><th></th></tr>
-      ${r.shifts.slice().reverse().map(s => `<tr><td class="num">${s.day}</td><td>${esc(s.branch)}${s.promoter?`<br><small class="muted">${esc(s.promoter)}</small>`:''}</td>
-        <td class="n num">${s.inTime} ${mapLink(s.inMap)}</td><td class="n num">${s.outTime ? s.outTime+' '+mapLink(s.outMap) : '<span class="badge w">ما انصرفت</span>'}</td>
-        <td class="n num">${s.hours ?? '—'}</td><td class="n">${distBadge(s.inDist, r.radius)}</td>
-        <td class="n"><button class="xdel" title="حذف" data-b="${esc(s.branch)}" data-d="${s.day}" data-t="${s.inTime}">✕</button></td></tr>`).join('')}
-    </table></div>` : '<p class="muted">ما فيه حضور مسجّل هذا الشهر</p>'}</div>`;
-    document.querySelectorAll('.xdel').forEach(bt => bt.onclick = async () => {
-      if(!confirm(`حذف حضور ${bt.dataset.b} يوم ${bt.dataset.d} الساعة ${bt.dataset.t}؟`)) return;
-      bt.disabled = true;
-      try{ await api('attendDelete',{pin:S.pin, branch:bt.dataset.b, day:bt.dataset.d, inTime:bt.dataset.t}); toast('تم الحذف'); adminAttend(); }
-      catch(e){ toast(e.message); bt.disabled = false; }
-    });
-    document.querySelectorAll('.locrow button').forEach(bt => bt.onclick = async () => {
-      const row = bt.closest('.locrow'), loc = bt.dataset.act === 'last' ? bt.dataset.ll : row.querySelector('.locin').value.trim();
-      if(!loc) return toast('الصق رابط الموقع أول');
-      bt.disabled = true;
-      try{ await api('setBranchLocation',{pin:S.pin, branch:row.dataset.b, loc}); toast('تم حفظ موقع ' + row.dataset.b + ' ✓'); adminAttend(); }
-      catch(e){ toast(e.message); bt.disabled = false; }
-    });
-  }catch(e){ $('#ab').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
-}
-function attendExcel(r){
-  const wb = XLSX.utils.book_new();
-  add(wb, [['اليوم','الفرع','البرموتر','حضور','انصراف','الساعات','البعد عن الفرع (م)','موقع الحضور'],
-    ...r.shifts.map(s => [s.day, s.branch, s.promoter, s.inTime, s.outTime || 'ما انصرفت', s.hours ?? '', s.inDist ?? 'غير محدد', 'https://maps.google.com/?q=' + s.inMap])], 'الحضور');
-  XLSX.writeFile(wb, `حضور مخازن العناية ${r.month}.xlsx`);
-}
-
 function add(wb, aoa, name){
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = aoa[0].map((h,i)=>({wch: Math.max(10, ...aoa.map(r=>String(r[i]??'').length).slice(0,200))+2}));
